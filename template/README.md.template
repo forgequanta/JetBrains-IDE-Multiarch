@@ -74,6 +74,10 @@ you can create a deb package using the following command:
 
 * IntelliJ IDEA Community Edition: `IC`
 * IntelliJ IDEA Ultimate: `IU`
+
+> [!NOTE]
+> Since 2025.3, IntelliJ IDEA Community Edition and Ultimate are shipped as a single unified distribution.
+> Use `IU` to build the latest version. The last standalone Community Edition build is 2025.2.6.5 (`IC`).
 * PyCharm: `PY`
 * PyCharm Community: `PC`
 * WebStorm: `WS`
@@ -128,7 +132,8 @@ If you want to build the JDK yourself,
 we recommend using the [JetBrains Runtime](https://github.com/JetBrains/JetBrainsRuntime) for the best experience.
 
 For Linux LoongArch64, since OpenJDK mainline does not provide full support for LoongArch64,
-it is recommended to build based on [loongson/jdk21u](https://github.com/loongson/jdk21u).
+it is recommended to build based on [loongson/jdk25u](https://github.com/loongson/jdk25u)
+for IntelliJ IDEA 2026.3 and later (or [loongson/jdk21u](https://github.com/loongson/jdk21u) for older versions).
 
 ## To-do list
 

@@ -35,6 +35,7 @@ import org.gradle.api.tasks.TaskAction;
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,6 +44,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.zip.Deflater;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -88,6 +90,14 @@ public abstract class CreateDeb extends DefaultTask {
         output.closeArchiveEntry();
     }
 
+    private static GZIPOutputStream gzip(OutputStream output) throws IOException {
+        return new GZIPOutputStream(output) {
+            {
+                def.setLevel(Deflater.DEFAULT_COMPRESSION);
+            }
+        };
+    }
+
     private static void putEntry(TarArchiveOutputStream output, String name, String content) throws IOException {
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
         TarArchiveEntry entry = new TarArchiveEntry(name);
@@ -104,7 +114,7 @@ public abstract class CreateDeb extends DefaultTask {
         LOGGER.lifecycle("Creating control.tar.gz");
 
         ByteArrayOutputStream controlData = new ByteArrayOutputStream();
-        try (var output = new TarArchiveOutputStream(new GZIPOutputStream(controlData))) {
+        try (var output = new TarArchiveOutputStream(gzip(controlData))) {
             putEntry(output, "./control", getControl());
             putEntry(output, "./postinst", getPostinst());
             putEntry(output, "./prerm", getPrerm());
@@ -113,55 +123,30 @@ public abstract class CreateDeb extends DefaultTask {
         Path outputFile = getOutputFile().get().getAsFile().toPath();
         Files.createDirectories(outputFile.getParent());
 
-        Path tempDataTar = Files.createTempFile("data-", ".tar.gz");
+        Path workDir = getTemporaryDir().toPath().resolve("deb");
+        Utils.deleteDirectory(workDir);
+        Path dataDir = workDir.resolve("data");
+        Path installDir = dataDir.resolve(getInstallPath().substring(1));
+        Files.createDirectories(installDir);
 
-        LOGGER.lifecycle("Creating data.tar.gz");
-        try (var output = new TarArchiveOutputStream(new GZIPOutputStream(Files.newOutputStream(tempDataTar,
-                StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.CREATE)))) {
-            output.setLongFileMode(TarArchiveOutputStream.LONGFILE_GNU);
+        LOGGER.lifecycle("Extracting archive with system tar");
+        run("tar", "-xzf", getTarFile().get().getAsFile().getPath(),
+                "-C", installDir.toString(), "--strip-components=1");
 
-            Set<String> directories = new HashSet<>();
+        Path desktopFile = dataDir.resolve(
+                "usr/share/applications/org.glavo.jetbrains." + product.getPackageName() + ".desktop");
+        Files.createDirectories(desktopFile.getParent());
+        Files.writeString(desktopFile, getDesktopInfo());
 
-            try (var input = new TarArchiveInputStream(new GZIPInputStream(new FileInputStream(getTarFile().get().getAsFile())))) {
-                String prefix = null;
+        Path tempDataTar = workDir.resolve("data.tar");
+        Path tempDataTarGz = workDir.resolve("data.tar.gz");
 
-                TarArchiveEntry entry;
-                while ((entry = input.getNextEntry()) != null) {
-                    String name = entry.getName();
-                    if (name.endsWith("/"))
-                        continue;
+        LOGGER.lifecycle("Creating data.tar with system tar");
+        run("tar", "-C", dataDir.toString(), "--owner=0", "--group=0", "--numeric-owner",
+                "-cf", tempDataTar.toString(), ".");
 
-                    int idx = name.indexOf('/');
-                    if (idx <= 0) {
-                        throw new IOException("Invalid entry: " + name);
-                    }
-
-                    if (prefix == null) {
-                        prefix = name.substring(0, idx);
-                    } else if (!name.regionMatches(0, prefix, 0, idx)) {
-                        throw new IOException("Invalid entry: " + name);
-                    }
-
-                    String targetFileName = ".%s/%s".formatted(getInstallPath(), name.substring(idx + 1));
-
-                    makeDirectories(directories, output, targetFileName.substring(0, targetFileName.lastIndexOf('/') + 1));
-
-                    output.putArchiveEntry(Utils.copyTarEntry(entry, targetFileName, entry.getSize()));
-                    input.transferTo(output);
-                    output.closeArchiveEntry();
-                }
-
-                putEntry(output, "./usr/share/applications/org.glavo.jetbrains." + product.getPackageName() + ".desktop", getDesktopInfo());
-            }
-        } catch (Throwable e) {
-            try {
-                Files.deleteIfExists(tempDataTar);
-            } catch (Throwable e2) {
-                e.addSuppressed(e2);
-            }
-            throw e;
-        }
-
+        LOGGER.lifecycle("Compressing data.tar with gzip -6");
+        Utils.gzip(tempDataTar, tempDataTarGz, 6);
 
         LOGGER.lifecycle("Creating deb file");
         try (var output = new ArArchiveOutputStream(Files.newOutputStream(outputFile,
@@ -182,13 +167,29 @@ public abstract class CreateDeb extends DefaultTask {
             }
 
             {
-                ArArchiveEntry entry = new ArArchiveEntry(tempDataTar, "data.tar.gz");
+                ArArchiveEntry entry = new ArArchiveEntry(tempDataTarGz, "data.tar.gz");
                 output.putArchiveEntry(entry);
-                Files.copy(tempDataTar, output);
+                Files.copy(tempDataTarGz, output);
                 output.closeArchiveEntry();
             }
         } finally {
-            Files.deleteIfExists(tempDataTar);
+            Utils.deleteDirectory(workDir);
+        }
+    }
+
+    private static void run(String... command) throws IOException {
+        ProcessBuilder builder = new ProcessBuilder(command);
+        builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        Process process = builder.start();
+        try {
+            int exitCode = process.waitFor();
+            if (exitCode != 0) {
+                throw new IOException(String.join(" ", command) + " exited with code " + exitCode);
+            }
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while running " + String.join(" ", command), e);
         }
     }
 

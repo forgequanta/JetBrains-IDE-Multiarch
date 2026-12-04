@@ -80,7 +80,41 @@ public enum Product {
             case RUBYMINE -> "ruby";
             case PHPSTORM -> "webide";
         };
+
+        // Since 2025.3, JetBrains renamed the IntelliJ IDEA distributions:
+        //   ideaIC-2025.2-aarch64.tar.gz -> idea-2025.3-aarch64.tar.gz
+        //   ideaIC-2025.2.tar.gz         -> idea-2025.3.tar.gz
+        if ((this == IDEA_IC || this == IDEA_IU) && isModernIdeaNaming(version)) {
+            String fileName = arch == Arch.X86_64
+                    ? "idea-" + version
+                    : "idea-" + version + "-" + arch.normalize();
+            return "https://download.jetbrains.com/%s/%s.tar.gz".formatted(downloadLinkPrefix, fileName);
+        }
+
         return "https://download.jetbrains.com/%s/%s.tar.gz".formatted(downloadLinkPrefix, getFileNameBase(version, arch));
+    }
+
+    private static boolean isModernIdeaNaming(String version) {
+        int[] parsed = new int[2];
+        int part = 0;
+        int value = 0;
+        boolean hasDigit = false;
+        for (int i = 0; i < version.length() && part < 2; i++) {
+            char ch = version.charAt(i);
+            if (ch >= '0' && ch <= '9') {
+                value = value * 10 + (ch - '0');
+                hasDigit = true;
+            } else if (hasDigit) {
+                parsed[part++] = value;
+                value = 0;
+                hasDigit = false;
+            }
+        }
+        if (hasDigit && part < 2) {
+            parsed[part] = value;
+        }
+
+        return parsed[0] > 2025 || (parsed[0] == 2025 && parsed[1] >= 3);
     }
 
     public String getLauncherName() {

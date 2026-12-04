@@ -75,6 +75,31 @@ public final class Utils {
         }
     }
 
+    public static void gzip(Path source, Path target, int level) throws IOException {
+        if (Files.notExists(source)) {
+            throw new IOException("Source file does not exist: " + source);
+        }
+        if (target.getParent() != null) {
+            Files.createDirectories(target.getParent());
+        }
+
+        ProcessBuilder builder = new ProcessBuilder("gzip", "-" + level, "-c", source.toString());
+        builder.redirectOutput(target.toFile());
+        builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+        Process process = builder.start();
+        try {
+            int exitCode = process.waitFor();
+            if (exitCode != 0) {
+                throw new IOException("gzip exited with code " + exitCode);
+            }
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while running gzip", e);
+        }
+    }
+
     public static TarArchiveEntry copyTarEntry(final TarArchiveEntry entry, long newSize) {
         return copyTarEntry(entry, entry.getName(), newSize);
     }

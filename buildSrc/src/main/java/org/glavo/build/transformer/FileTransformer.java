@@ -37,4 +37,15 @@ public sealed interface FileTransformer {
 
     record Transform(CheckedFunction<byte[], byte[], IOException> action) implements FileTransformer {
     }
+
+    /**
+     * A transformer that is skipped when the target entry is not present.
+     * This is used to support multiple IDE layouts at the same time.
+     */
+    record Optional(FileTransformer delegate) implements FileTransformer {
+        @Override
+        public boolean optional() {
+            return true;
+        }
+    }
 }

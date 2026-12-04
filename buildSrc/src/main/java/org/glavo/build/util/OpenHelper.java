@@ -26,6 +26,10 @@ public final class OpenHelper {
         return closeable;
     }
 
+    public void unregister(AutoCloseable closeable) {
+        allCloseable.remove(closeable);
+    }
+
     public void onException(Throwable exception) {
         for (int i = allCloseable.size() - 1; i >= 0; i--) {
             try {
