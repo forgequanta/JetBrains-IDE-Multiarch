@@ -15,6 +15,7 @@
  */
 
 import de.undercouch.gradle.tasks.download.Download
+import org.gradle.api.GradleException
 import org.glavo.build.Arch
 import org.glavo.build.Product
 import org.glavo.build.tasks.*
@@ -41,10 +42,20 @@ fun nativesFile(arch: Arch) = project.file("resources/natives-linux-${arch.norma
 val arches = listOf(Arch.RISCV64, Arch.LOONGARCH64)
 
 val jdkProperties: Map<String, String> = Utils.loadProperties(configDir.file("jdk.properties"))
+
+// A local JDK archive (for example one prepared from the lsyes/jdk25u Debian packages)
+// takes precedence over the download URL.
+val localJDKArchives = arches.associateWith { arch ->
+    val propertyName = "jdk.linux.${arch.normalize()}.archive"
+    (findProperty(propertyName) ?: jdkProperties[propertyName])?.toString()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { project.file(it) }
+}
+
 val downloadJDKTasks = arches.associateWith { arch ->
     val propertyName = "jdk.linux.${arch.normalize()}.url"
     (findProperty(propertyName) ?: jdkProperties[propertyName])?.toString()?.let { url ->
-        if (url.isEmpty()) null
+        if (url.isEmpty() || localJDKArchives[arch] != null) null
         else tasks.register<Download>("downloadJDK-${arch.normalize()}") {
             src(url)
             dest(downloadDir.dir("jdk"))
@@ -138,7 +149,17 @@ for (product in Product.values()) {
 
             inputs.properties(productProperties)
 
-            downloadJDKTasks[targetArch]?.let {
+            val localJDKArchive = localJDKArchives[targetArch]
+            if (localJDKArchive != null) {
+                if (!localJDKArchive.isFile) {
+                    throw GradleException(
+                        "JDK archive does not exist: ${localJDKArchive.absolutePath}. " +
+                            "Run scripts/idea-2026.3.1/prepare-jdk25u.sh first, " +
+                            "or override -Pjdk.linux.${targetArch.normalize()}.archive=<path>."
+                    )
+                }
+                jdkArchive.set(localJDKArchive)
+            } else downloadJDKTasks[targetArch]?.let {
                 dependsOn(it)
                 jdkArchive.set(it.get().outputFile)
             }

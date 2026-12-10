@@ -127,13 +127,15 @@ You can replace the default Java runtime environment via the project properties:
 ```
 
 The URL should point to a JDK distribution in `.tar.gz` or `.zip` format.
+A local archive can be used instead: `-Pjdk.linux.$ARCH.archive=/path/to/jdk.tar.gz`.
 
 If you want to build the JDK yourself,
 we recommend using the [JetBrains Runtime](https://github.com/JetBrains/JetBrainsRuntime) for the best experience.
 
 For Linux LoongArch64, since OpenJDK mainline does not provide full support for LoongArch64,
-it is recommended to build based on [loongson/jdk25u](https://github.com/loongson/jdk25u)
+it is recommended to build based on [lsyes/jdk25u](https://github.com/lsyes/jdk25u)
 for IntelliJ IDEA 2026.3 and later (or [loongson/jdk21u](https://github.com/loongson/jdk21u) for older versions).
+The JDK distributed by Loongnix is a Zero (interpreter-only) build and is too slow for the IDE.
 
 ## To-do list
 
